@@ -1,7 +1,7 @@
 extends "res://game/city.gd"
 
 const Kite = preload("res://game/kite.gd")
-const SAVES = [0,57,121,193,271,309,345,406,443,489,528,563,603]
+const SAVES = [0,57,121,193,271,309,345,406,443,518,603,649,688,723,763]
 const FILE = "user://courier.cfg"
 var mode = "title"
 var ui
@@ -60,6 +60,7 @@ var cast = 0.0
 var lock = 0.0
 var gun_id = -1
 var shot = 0.0
+var return_cue = false
 var point = ZERO
 var fist = -1.0
 var tokens = 0
@@ -83,11 +84,12 @@ func _ready():
 	shadow = ball(self,0,0,0,1.14,0.027,0.74,"+091529")
 	beam = box(self,0,0,0,1,1,1,PINK)
 	mark = group(self)
+	halo(mark,Vector3(0,0,0.1),1.86,PINK,0.62)
 	for i in 4:
 		var a = i*PI/2
 		box(mark,0.17*cos(a),0.17*sin(a),0,0.061,0.374,0.061,PINK).rotation.z = a
 	ball(mark,0,0,0,0.16,0.16,0.16,"+fff3c0")
-	for pos in [[0,72],[1,141],[0,211],[0,239],[2,287],[-1,362],[1,389],[2,422],[0,459],[-2,504],[1,548],[0,574],[0,611]]:
+	for pos in [[0,72],[1,141],[0,211],[0,239],[2,287],[-1,362],[1,389],[2,422],[0,619],[-2,664],[1,708],[0,734],[0,771]]:
 		var unit = Kite.new()
 		add_child(unit)
 		unit.dress(true)
@@ -97,6 +99,7 @@ func _ready():
 	best = conf.get_value("job","best",0.0)
 	reduced = conf.get_value("settings","steady",false)
 	audio.muted = conf.get_value("settings","mute",false)
+	if not testing: AudioServer.set_bus_mute(0,audio.muted)
 	load_run()
 	var layer = CanvasLayer.new()
 	add_child(layer)
@@ -182,6 +185,7 @@ func spawn():
 	cast = 0
 	fist = -1
 	arm.position.z = 0
+	reset_rail(s)
 	signs[0].text = "FREE  PRIZE"
 	for i in GATES.size(): gates[i] = float(s>GATES[i])
 	for mob in enemies:
@@ -222,6 +226,7 @@ func _notification(what):
 
 func _input(e):
 	if not ui: return
+	if e is InputEventMouse and e.device==InputEvent.DEVICE_ID_EMULATION: return
 	if e is InputEventScreenTouch or e is InputEventScreenDrag:
 		ui.touch(e)
 	elif e is InputEventKey and e.pressed and not e.echo:
@@ -347,7 +352,7 @@ func movement(dt,d):
 			var pace = 5.4 if d.y<0 else 7.8
 			vel = vel.limit_length(8.2).move_toward(d*pace,dt*(36 if ground else 19))
 	x += vel.x*dt
-	s = maxf(SAVES[saved]-1,s+vel.y*dt)
+	s = clampf(s+vel.y*dt,SAVES[saved]-1,END+1)
 	if s>102 and s<121: x = minf(5.1,x)
 	for i in GATES.size():
 		if gates[i]<0.97 and s>GATES[i]-1.1:
@@ -374,7 +379,7 @@ func movement(dt,d):
 
 func host():
 	for i in GATES.size():
-		if gates[i]==0 and GATES[i]-s<=24: return i
+		if gates[i]==0 and hero.position.distance_to(targets[i].global_position)<=22: return i
 	return -1
 
 func unlock(i):
@@ -387,6 +392,9 @@ func unlock(i):
 
 func turret(dt):
 	beam.visible = false
+	if holder>=0 and curse<=0.75 and not return_cue:
+		return_cue = true
+		audio.play("tick",1.61)
 	if curse<=0 and holder!=-1:
 		holder = -1
 		cooldown = 1.25
@@ -401,6 +409,7 @@ func turret(dt):
 		if id>=0:
 			holder = id
 			curse = 4
+			return_cue = false
 			cast = 0.34
 			audio.play("shift")
 			spark(targets[id].global_position,PINK)
@@ -522,6 +531,7 @@ func glove(dt):
 					tell("TRICK    /    UNDER THE FIRST PUNCH")
 					audio.play("clear")
 			if low<=0 and safe<=0:
+				burst = 0
 				hurt(2)
 				tell("GRIN    /    ENJOY YOUR PRIZE!")
 	if fist>3.1:
@@ -561,7 +571,12 @@ func tick(dt,d):
 		audio.play("tick",1.23)
 	for i in gates.size():
 		if gates[i]>0: gates[i] = minf(1,gates[i]+dt*1.54)
+	var previous = s
 	movement(dt,d)
+	scan_crossing(previous)
+	if rail_hit(dt):
+		fail("TRAIN STRIKE")
+		return
 	animate(s,time,gates)
 	turret(dt)
 	fight(dt)
@@ -576,7 +591,7 @@ func tick(dt,d):
 		persist()
 		audio.play("tick")
 		if note_time<=0: tell("CHECKPOINT   /   "+str(SAVES[saved])+" M",0.98)
-	if s>=END and ground:
+	if s>=END and ground and absf(x)<=2.1:
 		mode = "clear"
 		if best==0 or elapsed<best: best = elapsed
 		persist(true)
@@ -594,3 +609,47 @@ func tick(dt,d):
 	hero.rotation.y = lerp_angle(hero.rotation.y,atan2(-vel.x,vel.y) if vel.length()>0.4 else 0.0,minf(1,dt*12))
 	hero.pose(dt,minf(1,vel.length()/7.8),vel.x/8,not ground,low>0,wall,swing,float(parry>0.5),stun*3,cast*3,landing)
 	follow(dt)
+
+func scan_crossing(previous):
+	for i in SCANS.size():
+		var a = SCANS[i]
+		if absf(s-a[0])<31:
+			scanner_lights[i].scale.y = 0.076+sin(13*time)*0.029
+		if previous>=a[0] or s<a[0] or x*a[2]>2.88: continue
+		if y>a[1] or (a[1]>1 and low>0):
+			spark(hero.position+UP*0.29,MINT,6)
+			audio.play("tick",1.28)
+		elif safe<=0 and burst<=0:
+			hurt()
+			tell("SLIDE OR SIDESTEP" if a[1]>1 else "JUMP OR SIDESTEP")
+			# Leave the courier beyond the barrier after a glancing hit.
+			vel.y = 1.5
+
+
+
+func rail_hint():
+	if wave_index>=WAVES.size(): return "Clear track   /   Head for the far roof"
+	if train_distance<0: return "Watch for red rails"
+	return ["LEFT TRACK CLEAR","CENTRE TRACK CLEAR","RIGHT TRACK CLEAR"][WAVES[wave_index][1]+1]
+
+func rail_hit(dt):
+	if wave_index>=WAVES.size() or (train_distance<0 and s<WAVES[wave_index][0]): return false
+	var start = WAVES[wave_index][0]
+	var lane = WAVES[wave_index][1]
+	if train_distance<0:
+		train_distance = 48.0
+		audio.play("alarm",0.75)
+	train_distance -= dt*18
+	var gap = start+train_distance-s
+	for i in 3:
+		rolling[i].visible = i!=lane+1
+		rolling[i].position = Vector3((i-1)*4,0,-start-train_distance)
+		warnings[i].visible = i!=lane+1 and gap>0 and sin(time*17)>-0.62
+		warnings[i].position = Vector3((i-1)*4,0,-start)
+	if gap<=0.25 and gap>=-8.4 and absf(x-lane*4)>1.95: return true
+	if gap< -14:
+		wave_index += 1
+		train_distance = -1
+		for n in rolling+warnings: n.visible = false
+		audio.play("dash")
+	return false

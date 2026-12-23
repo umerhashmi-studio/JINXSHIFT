@@ -116,3 +116,18 @@ func batch(root):
 		obj.material_override = pair[1]
 		obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(obj)
+
+func halo(root,pos,size_m,color,power=0.46):
+	var n = MeshInstance3D.new()
+	var mat = ShaderMaterial.new()
+	mat.shader = preload("res://game/halo.gdshader")
+	var c = Color(color.trim_prefix("+"))
+	c.a = power
+	mat.set_shader_parameter("glow",c)
+	var quad = QuadMesh.new()
+	quad.size = Vector2.ONE*size_m
+	n.mesh = quad
+	n.material_override = mat
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(n)
+	n.position = pos

@@ -6,13 +6,13 @@ const ROUTE = [
 	[118,146,0,13,0],[149,173,0,12,0],[187,221,0,13,0],
 	[224,265,0,14,0],[268,295,3,10,0],[298,326,-1,13,0],
 	[340,370,-3,11,0],[373,396,0,11,0],[400,437,2,11,0],
-	[440,483,0,13,0],[486,510,-2,11,0],[523,557,1,13,0],
-	[560,585,0,13,0],[599,638,0,13,0]]
-const HOOKS = [Vector3(-3,4,-342),Vector3(1,4,-525)]
-const GATES = [32,169,475,581]
+	[440,597,0,13,0],[600,643,0,13,0],[646,670,-2,11,0],[683,717,1,13,0],
+	[720,745,0,13,0],[759,798,0,13,0]]
+const HOOKS = [Vector3(-3,4,-342),Vector3(1,4,-685)]
+const GATES = [32,169,635,741]
 const WALL = 5.4
 const PUNCH = 253
-const END = 620
+const END = 780
 var zones = []
 var signs = []
 var panels = []
@@ -56,7 +56,7 @@ func construct():
 		add_child(sun)
 	for i in ROUTE.size():
 		roof(i)
-	for s in range(-60,790,48):
+	for s in range(-60,950,48):
 		skyline(s)
 	for i in GATES.size():
 		gate(i,GATES[i])
@@ -80,7 +80,9 @@ func construct():
 	label3(lane,Vector3(-4.1,2.5,-118),"WALK",GOLD,0.007)
 	label3(lane,Vector3(4.15,3,-118),"WALL RUN",MINT,0.007)
 	prize()
-	tram = group(self,Vector3(0,0,-626))
+	security()
+	build_rail()
+	tram = group(self,Vector3(0,0,-786))
 	box(tram,0,2.4,0,23,4.8,4.2,ARMOR)
 	box(tram,0,2.45,2.13,23,2.55,0.09,INK)
 	for i in range(-5,6):
@@ -113,6 +115,7 @@ func roof(i):
 			box(root,u,0,z,0.36,4.9,0.45,INK)
 			box(root,u,2.35,z,0.99,0.14,1,ARMOR)
 			piece(root,Vector3(u,1.72,z),Vector3(0.59,1.09,0.59),GOLD if side<0 else MINT,"tube")
+			halo(root,Vector3(u-side*0.27,1.72,z+0.35),4.8,GOLD if side<0 else MINT,0.84)
 			for y in [1.2,1.49,1.89,2.21]:
 				box(root,u,y,z,0.64,0.045,0.64,INK)
 			box(root,u,0.19,z+1.7,0.3,0.38,3.3,ARMOR)
@@ -143,8 +146,8 @@ func skyline(s):
 		box(root,xt,-8.1,0,2,24,2,INK)
 		box(root,xt,4.1,0,3,0.8,48,ARMOR)
 		box(root,xt-side*1.53,4.33,0,0.12,0.12,48,GOLD)
-	if s%3==0:
-		var panel = group(root,Vector3(-15,7,-12))
+	if (s+60)%96==0 or s== -12:
+		var panel = group(root,Vector3(-15,8,-12))
 		panel.rotation.y = 0.66
 		box(panel,0,0,0,8,8,0.19,VIOLET)
 		box(panel,0,0,0.14,7.78,7.77,0.13,"27184a")
@@ -177,6 +180,7 @@ func gate(i,s):
 	targets.append(d)
 	ball(d,0,0,0,1.42,0.98,0.91,EDGE)
 	ball(d,0,0,0.3,0.71,0.71,0.45,INK)
+	halo(d,Vector3(0,0,0.72),4,PINK,0.86)
 	ball(d,0,0,0.53,0.41,0.41,0.18,PINK)
 	for k in [-1,1]:
 		box(d,k*0.83,0.16,0,1.12,0.17,0.4,ARMOR)
@@ -187,6 +191,7 @@ func gate(i,s):
 	box(gun,0,-2.37,0,0.58,4.61,0.61,ARMOR)
 	ball(gun,0,0,0,1.64,1.55,1.65,INK)
 	ball(gun,0,0,0.49,1.26,1.24,0.82,PINK)
+	halo(gun,Vector3(0,0,0.93),6.38,PINK,0.84)
 	if i%2==1:
 		var bridge = group(node,Vector3(0,-0.17,-4))
 		box(bridge,0,0,-7,7,0.32,14,wet)
@@ -214,7 +219,7 @@ func prize():
 
 func animate(s,t,opened):
 	for z in zones:
-		z[1].visible = z[0] > s-48 and z[0] < s+159
+		z[1].visible = z[0] > s-(101 if z[0]>=518 and z[0]<=519 else 48) and z[0] < s+159
 	for i in GATES.size():
 		panels[i].position.y = opened[i]*5.13
 		targets[i].visible = opened[i]<0.05
@@ -222,3 +227,72 @@ func animate(s,t,opened):
 		targets[i].rotation.z = 0.07*cos(t*3)
 		if i in bridges:
 			bridges[i].rotation.x = (opened[i]-1)*PI*0.5
+
+# Beam, height and safe lane. The centre line always has an acrobatic solution.
+const SCANS = [[66,0.64,1],[133,1.19,-1],[201,0.61,1],[281,1.19,1],[315,0.62,-1],[354,1.23,-1],[384,0.62,1],[415,1.26,1],[427,0.6,1],[614,1.2,-1],[657,0.61,-1],[699,1.24,1],[710,0.62,1],[768,1.23,-1]]
+var scanner_lights = []
+func security():
+	for data in SCANS:
+		var height = data[1]
+		var signum = data[2]
+		var tint = GOLD if height>1 else PINK
+		var root = group(self,Vector3(0,0,-data[0]))
+		zones.append([data[0],root])
+		for i in [-1,1]:
+			var x = -signum*1.8+i*4.62
+			box(root,x,0.22,0,0.45,0.4,0.53,INK)
+			box(root,x,0.51*height,0,0.25,height,0.29,ARMOR)
+			box(root,x,height,0,0.4,0.33,0.44,tint)
+			halo(root,Vector3(x,height,0.26),2.41,tint)
+		var beam_line = box(group(root),-signum*1.8,height,0,9.22,0.085,0.083,tint)
+		scanner_lights.append(beam_line)
+		box(root,-signum*1.8,0.018,0,9.27,0.025,0.22,tint)
+		for j in range(-6,3):
+			box(root,signum*j,0.02,0.53,0.55,0.025,0.13,tint)
+		label3(root,Vector3(0,height+0.66,0),"SLIDE" if height>1 else "JUMP",tint,0.009)
+		label3(root,Vector3(3.88*signum,1.21,0),"»" if signum>0 else "«",MINT,0.015)
+		batch(root)
+
+const WAVES = [[448,-1],[482,1],[523,0],[553,-1]]
+var rolling = []
+var warnings = []
+var wave_index = 0
+var train_distance = -1.0
+
+func build_rail():
+	var deck = group(self,Vector3(0,0,-518))
+	zones.append([518,deck])
+	for lane in range(-1,2):
+		var x = lane*4.0
+		for side in [-1,1]:
+			box(deck,x+side*1.1,0.037,0,0.105,0.08,156,EDGE)
+		for j in range(-76,76,3):
+			box(deck,x,0.032,j,2.6,0.05,0.2,ARMOR)
+		var alert_strip = group(self)
+		warnings.append(alert_strip)
+		for j in 10:
+			box(alert_strip,0,0.082,-j*4,3.48,0.062,0.15,PINK)
+		batch(alert_strip)
+		var train = group(self)
+		rolling.append(train)
+		box(train,0,1.72,-4.1,3.62,3.08,8.2,ARMOR)
+		box(train,0,2.27,-4,3.64,1.41,8.14,INK)
+		for side in [-1,1]:
+			for i in 5:
+				box(train,side*1.83,2.31,-i*1.47-1,0.03,1.11,1.24,GOLD)
+			ball(train,side*1.19,1.1,0.03,0.56,0.44,0.26,GOLD)
+			halo(train,Vector3(side*1.19,1.1,0.27),3.94,GOLD,0.94)
+		box(train,0,0.61,-4,3.68,0.19,8.26,PINK)
+		label3(train,Vector3(0,2.23,0.14),"OUT OF SERVICE",PINK,0.0062)
+		batch(train)
+	for j in range(-70,78,22):
+		box(deck,0,6.28,j,15,0.29,0.35,ARMOR)
+		box(deck,0,6.1,j,11,0.076,0.31,MINT)
+		for side in [-1,1]: box(deck,side*6.75,3,j,0.32,6.5,0.45,EDGE)
+	batch(deck)
+
+func reset_rail(progress):
+	train_distance = -1
+	wave_index = 0
+	while wave_index<WAVES.size() and progress>WAVES[wave_index][0]: wave_index += 1
+	for n in rolling+warnings: n.visible = false

@@ -161,16 +161,23 @@ func hint():
 	if g.hook_index()>=0: return "HOOK    /    Cross the gap" if phone else "E    /    Grapple the amber hook"
 	if g.s<8: return "Move toward the red drone" if phone else "W A S D    /    Reach the drone"
 	if g.s>220 and g.s<254: return "Hold DASH to slide  /  or go left" if phone else "Hold SHIFT to slide  /  or take the left lane"
+	if g.s>=440 and g.s<590:
+		return g.rail_hint()
 	if g.s>88 and g.s<118: return "Left footbridge   /   Jump beside the right wall"
-	if (g.s>304 and g.s<326) or (g.s>491 and g.s<510): return "Follow the amber hook"
+	if (g.s>304 and g.s<326) or (g.s>651 and g.s<670): return "Follow the amber hook"
 	for a in g.ROUTE:
-		if a[1]>g.s and a[1]-g.s<10 and a[1] not in [173,585,638]:
+		if a[1]>g.s and a[1]-g.s<10 and a[1] not in [173,745,798]:
 			return "JUMP    /    At the gold edge" if phone else "SPACE    /    Jump at the gold edge"
+	for a in g.SCANS:
+		if 0<a[0]-g.s and a[0]-g.s<12:
+			if g.x*a[2]>2.88: return "Safe lane   /   Keep moving"
+			if a[1]>1: return "Hold DASH to slide under gold" if phone else "Hold SHIFT to slide under gold"
+			return "Jump over the red laser" if phone else "SPACE    /    Jump over the red laser"
 	for m in g.enemies:
 		if m.alive and m.body.position.distance_to(g.hero.position)<11:
 			return "CUT  /  PARRY  /  DASH" if phone else "J  or  LMB    Slash      Q    Parry      SHIFT    Dash"
-	if g.s>584: return "Board the night express"
-	if g.s>173 and g.s<187 or g.s>585 and g.s<599: return "Cross the lowered bridge"
+	if g.s>759: return "Enter the centre door of the night express"
+	if g.s>173 and g.s<187 or g.s>745 and g.s<759: return "Cross the lowered bridge"
 	return "Follow the mint arrows"
 
 func hud():
@@ -188,6 +195,7 @@ func hud():
 	for i in 2: bar(w-71+i*13,46,6,22,WHITE)
 	var part = 0 if g.s<193 else (1 if g.s<443 else 2)
 	var job = ["01    /    STORM LOCK","02    /    PRIZE DISTRICT","03    /    LAST TRAIN"][part]
+	if 440<=g.s and g.s<598: job = "03    /    RUSH HOUR"
 	txt(mid+1,47,job,24,NAVY,IT,true)
 	txt(mid,45,job,24,WHITE,IT,true)
 	bar(mid-150,57,300,4,DARK)
@@ -206,8 +214,16 @@ func hud():
 			draw_arc(pt,44+3*sin(clock*5),0,TAU,44,color,2,true)
 			txt(pt.x,pt.y-56,"HOST" if g.holder<0 else "LOCKED",22,color,IT,true)
 	if g.curse>0:
+		if not g.cam.is_position_behind(g.mark.global_position):
+			var center = g.cam.unproject_position(g.mark.global_position)
+			for j in 4:
+				var angle = -PI/2+j*PI/2
+				draw_arc(center,28,angle+0.1,angle+PI/2-0.1,10,CYAN if j<ceil(g.curse) else DARK,3,true)
 		stripe(26,118,195,48,DARK)
 		txt(51,150,"SHIFT   /   %.2f"%g.curse,25,GOLD if g.curse<0.75 else CYAN)
+	if g.parry>0.5:
+		var here = g.cam.unproject_position(g.hero.position+Vector3.UP)
+		draw_arc(here,107,-PI,0,48,CYAN,5,true)
 	if g.note_time>0:
 		var wid = FONT.get_string_size(g.note,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x+52
 		stripe(mid-wid*0.5-5,84,wid,46,DARK)

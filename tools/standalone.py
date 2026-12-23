@@ -35,5 +35,8 @@ window.addEventListener('contextmenu', e => e.preventDefault());
 """ % json.dumps(packed)
 html = html.replace('src="index.png"', 'src="data:image/png;base64,' + base64.b64encode((folder/"index.png").read_bytes()).decode()+'"')
 html = html.replace('<script src="index.js"></script>', '<script>'+setup+js.replace('</script', '<\\/script')+'</script>')
+import html as html_lib
+notice = (Path(__file__).resolve().parents[1] / "NOTICE.txt").read_text()
+html = html.replace("</body>", "<pre hidden id=credits>" + html_lib.escape(notice) + "</pre></body>")
 out.write_text(html)
 print(out, out.stat().st_size)
