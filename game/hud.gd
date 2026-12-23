@@ -15,6 +15,8 @@ var stick = Vector2.ZERO
 var holding = false
 var finger = -1
 var slide = -1
+var look_id = -1
+var rear_id = -1
 var base = Vector2.ZERO
 var phone = DisplayServer.is_touchscreen_available()
 var clock = 0.0
@@ -23,6 +25,9 @@ func release():
 	stick = Vector2.ZERO
 	finger = -1
 	slide = -1
+	look_id = -1
+	rear_id = -1
+	g.peek = false
 	holding = false
 
 func buttons():
@@ -35,8 +40,12 @@ func touch(e):
 	if e is InputEventScreenDrag:
 		if e.index==finger:
 			stick = ((p-base)*Vector2(1,-1)/85).limit_length()
-		elif e.index!=slide: g.look(e.relative)
+		elif e.index==look_id: g.look(e.relative)
 	elif not e.pressed:
+		if look_id==e.index: look_id = -1
+		if rear_id==e.index:
+			g.peek = false
+			rear_id = -1
 		if finger==e.index:
 			finger = -1
 			stick = Vector2.ZERO
@@ -45,6 +54,11 @@ func touch(e):
 			holding = false
 	elif g.mode!="run" or menu_hit(p):
 		click(p)
+	elif p.distance_to(Vector2(size.x-79,154))<48:
+		rear_id = e.index
+		g.peek = true
+	elif p.distance_to(Vector2(size.x-184,154))<48:
+		g.center_view()
 	elif p.x<size.x*0.42:
 		base = p
 		finger = e.index
@@ -55,7 +69,8 @@ func touch(e):
 				if b[3]==KEY_SHIFT:
 					holding = true
 					slide = e.index
-				break
+				return
+		if look_id==-1: look_id = e.index
 
 func _process(dt):
 	clock += dt
@@ -126,7 +141,7 @@ func menu():
 	elif g.mode=="pause":
 		txt(72,y-77,"PAUSED",128,WHITE,IT)
 		txt(82,y-12,"RAIN CHECK    /    %03d M    /    "%g.s+timer(g.elapsed),30)
-		txt(82,y+31,"Hold R to retry    /    Drag middle mouse to look",23,PALE)
+		txt(82,y+31,"Swipe to look   /   Hold REAR to check behind" if phone else "Drag to look     /     C   Rear view     /     V   Reset     /     Hold R   Retry",23,PALE)
 	else:
 		txt(72,y-80,"DELIVERED",117,WHITE,IT)
 		txt(82,y-27,timer(g.elapsed)+"     /     %d KOs     /     %d RETRIES"%[g.tokens,g.deaths],29,CYAN)
@@ -150,7 +165,11 @@ func menu():
 		txt(470,y+112,alt,26,WHITE,IT,true)
 	if g.best>0: txt(82,y+185,"PERSONAL BEST    "+timer(g.best),24,GOLD)
 	bar(0,size.y-80,size.x,80,Color("040e1ded"))
-	txt(75,size.y-32,"LEFT STICK   Move      /      HOLD DASH   Slide      /      MARK   Transfer" if phone else "WASD   Move      SPACE   Jump      SHIFT   Dash / slide      F   Mark      J   Slash      Q   Parry      E   Hook",21,WHITE)
+	if phone:
+		txt(75,size.y-32,"LEFT STICK   Move     /     SWIPE   Look     /     HOLD DASH   Slide",21,WHITE)
+	else:
+		txt(73,size.y-47,"WASD   Move      SPACE   Jump      SHIFT   Dash / slide      F   Mark      J   Cut      Q   Parry      E   Hook",20,WHITE)
+		txt(73,size.y-19,"DRAG   Look around      WHEEL   Zoom      HOLD C   Rear view      V   Reset view",19,PALE)
 	txt(size.x-293,size.y-32,"SOUND   "+("OFF" if g.audio.muted else "ON"),21,CYAN,FONT,true)
 	txt(size.x-117,size.y-32,"MOTION   "+("LOW" if g.reduced else "FULL"),21,CYAN,FONT,true)
 
@@ -159,7 +178,7 @@ func hint():
 	if g.host()>=0: return "MARK    /    Transfer to the drone" if phone else "F  or  RMB    /    Pass the curse to the drone"
 	if g.rope>0: return "SKY HOOK    /    Jump to release"
 	if g.hook_index()>=0: return "HOOK    /    Cross the gap" if phone else "E    /    Grapple the amber hook"
-	if g.s<8: return "Move toward the red drone" if phone else "W A S D    /    Reach the drone"
+	if g.s<8: return "Swipe to look    /    Reach the drone" if phone else "WASD    Move     /     Drag to look     /     Hold C    Rear view"
 	if g.s>220 and g.s<254: return "Hold DASH to slide  /  or go left" if phone else "Hold SHIFT to slide  /  or take the left lane"
 	if g.s>=440 and g.s<590:
 		return g.rail_hint()
@@ -229,11 +248,18 @@ func hud():
 		stripe(mid-wid*0.5-5,84,wid,46,DARK)
 		txt(mid,115,g.note,23,CYAN,FONT,true)
 	var msg = hint()
+	if g.peek: msg = "REAR VIEW"
+	elif absf(g.aim.x)>0.8: msg = "RESET    /    Face the route" if phone else "V    /    Face the route"
 	var mw = FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,25).x+48
 	var line = h-(117 if phone else 79)
 	stripe(mid-mw*0.5-5,line,mw,50,DARK)
 	txt(mid,line+34,msg,25,GOLD if g.fist>=0 or g.hook_index()>=0 else WHITE,FONT,true)
 	if phone:
+		for i in 2:
+			var center = Vector2(w-79-105*i,154)
+			draw_circle(center,42,DARK)
+			draw_arc(center,42,0,TAU,40,CYAN if i or not g.peek else CORAL,2,true)
+			txt(center.x,center.y+7,"RESET" if i else "REAR",19,WHITE,IT,true)
 		var a = base if finger>=0 else Vector2(145,h-146)
 		draw_circle(a,91,Color("0a183788"))
 		draw_arc(a,91,0,TAU,56,PALE,2,true)

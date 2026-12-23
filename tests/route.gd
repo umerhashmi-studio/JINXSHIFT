@@ -113,4 +113,71 @@ func run():
 	g.load_run()
 	g.spawn()
 	check(g.saved==5 and g.s==309 and g.gates[1]==1 and g.hearts==3,"Continue restores an unlocked route")
+	g.begin(true)
+	g.look(Vector2(-PI/0.006,48))
+	for j in 100: g.follow(STEP)
+	check(g.cam.position.z < -3 and absf(g.aim.y-.192)<.001,"Orbit reaches 180 degrees and keeps pitch")
+	check(g.relative_move(Vector2.UP).y>.99,"Orbit rotates the input axes")
+	g.look(Vector2(-PI/0.006,-48))
+	for j in 100: g.follow(STEP)
+	check(g.cam.position.z>3 and g.aim.length()<.001,"A full revolution returns to the route")
+	var event = InputEventKey.new()
+	event.keycode = KEY_C
+	event.pressed = true
+	g._input(event)
+	g.follow(STEP)
+	check(g.cam.position.z< -3 and g.relative_move(Vector2.DOWN).y>.99,"Hold C looks back without changing movement")
+	event.pressed = false
+	g._input(event)
+	g.follow(STEP)
+	check(g.cam.position.z>3,"Release C restores forward view")
+	var press = InputEventMouseButton.new()
+	press.position = Vector2(460,245)
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	g._input(press)
+	var drag = InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag.relative = Vector2(266,0)
+	g._input(drag)
+	press.pressed = false
+	g._input(press)
+	check(not g.keys.has(KEY_J) and g.aim.x< -1.5,"Mouse drag does not cut")
+	press.pressed = true
+	g._input(press)
+	press.pressed = false
+	g._input(press)
+	check(g.keys.has(KEY_J),"Mouse click still cuts")
+	event.pressed = true
+	event.keycode = KEY_V
+	g._input(event)
+	check(g.aim.is_zero_approx(),"V resets the orbit")
+	g.ui.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	g.ui.size = Vector2(1280,720)
+	finger(0,Vector2(152,550),true)
+	finger(1,Vector2(695,225),true)
+	var swipe = InputEventScreenDrag.new()
+	swipe.index = 1
+	swipe.relative = Vector2(180,23)
+	g._input(swipe)
+	finger(1,Vector2(875,248),false)
+	check(g.ui.finger==0 and g.aim.x< -1 and g.ui.look_id==-1,"One thumb runs while the other looks around")
+	finger(1,Vector2(1096,154),true)
+	finger(1,Vector2(1096,154),false)
+	finger(2,Vector2(1201,154),true)
+	check(g.aim.is_zero_approx() and g.peek,"Touch reset and rear view")
+	finger(2,Vector2(1201,154),false)
+	finger(0,Vector2(152,550),false)
+	check(not g.peek and g.ui.finger==-1,"Touch release restores the view")
+	g.pause_run()
+	finger(1,Vector2(730,320),true)
+	g._input(swipe)
+	check(g.aim.is_zero_approx(),"A swipe during pause cannot turn the camera")
 	quit(errors)
+
+func finger(id,pos,down):
+	var e = InputEventScreenTouch.new()
+	e.index = id
+	e.position = pos
+	e.pressed = down
+	g._input(e)

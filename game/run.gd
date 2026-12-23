@@ -52,6 +52,12 @@ var shake = 0.0
 var hit_flash = 0.0
 var reduced = false
 var aim = Vector2.ZERO
+var peek = false
+var left_down = false
+var drag_amount = 0.0
+var zoom = 4.15
+var yaw = 0.0
+var pitch = 0.0
 var keys = {}
 var holder = -1
 var curse = 0.0
@@ -81,9 +87,14 @@ func _ready():
 	hero = Kite.new()
 	add_child(hero)
 	hero.dress()
-	shadow = ball(self,0,0,0,1.14,0.027,0.74,"+091529")
+	shadow = MeshInstance3D.new()
+	shadow.mesh = PlaneMesh.new()
+	shadow.material_override = material(preload("res://game/shadow.gdshader"))
+	add_child(shadow)
+	shadow.scale = Vector3(.91,1,1.47)
 	beam = box(self,0,0,0,1,1,1,PINK)
 	mark = group(self)
+	mark.scale = Vector3.ONE*.67
 	halo(mark,Vector3(0,0,0.1),1.86,PINK,0.62)
 	for i in 4:
 		var a = i*PI/2
@@ -109,6 +120,11 @@ func _ready():
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	spawn()
 	visible = false
+	if OS.has_feature("web") and not testing:
+		RenderingServer.frame_post_draw.connect(reveal_title, CONNECT_ONE_SHOT)
+
+func reveal_title():
+	JavaScriptBridge.eval("window.kiteReady?.()", true)
 
 func load_run():
 	saved = clampi(conf.get_value("job","checkpoint",0),0,SAVES.size()-1)
@@ -155,6 +171,10 @@ func spawn():
 	vel = Vector2.ZERO
 	vy = 0
 	aim = Vector2.ZERO
+	yaw = 0
+	pitch = 0
+	peek = false
+	left_down = false
 	ground = true
 	grace = 0.1
 	buffer = 0
@@ -212,6 +232,8 @@ func fail(reason):
 	persist()
 
 func pause_run():
+	left_down = false
+	peek = false
 	keys.clear()
 	ui.release()
 	if mode=="run":
@@ -229,24 +251,48 @@ func _input(e):
 	if e is InputEventMouse and e.device==InputEvent.DEVICE_ID_EMULATION: return
 	if e is InputEventScreenTouch or e is InputEventScreenDrag:
 		ui.touch(e)
-	elif e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode in [KEY_ESCAPE,KEY_P]:
-			pause_run()
+	elif e is InputEventKey and not e.echo:
+		if e.keycode==KEY_C:
+			peek = e.pressed and mode=="run"
+		elif not e.pressed: return
+		elif e.keycode in [KEY_ESCAPE,KEY_P]: pause_run()
 		elif mode!="run":
 			if e.keycode in [KEY_ENTER,KEY_SPACE]: ui.primary()
+		elif e.keycode==KEY_V: center_view()
 		elif e.keycode in [KEY_SPACE,KEY_SHIFT,KEY_Q,KEY_E,KEY_F,KEY_J]:
 			keys[e.keycode] = true
-	elif e is InputEventMouseButton and e.pressed:
-		if mode!="run" or ui.menu_hit(e.position):
-			if e.button_index==1: ui.click(e.position)
-		elif e.button_index==1: keys[KEY_J] = true
-		elif e.button_index==2: keys[KEY_F] = true
-	elif e is InputEventMouseMotion and mode=="run" and (e.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
-		look(e.relative)
+	elif e is InputEventMouseButton:
+		if not e.pressed:
+			if e.button_index==MOUSE_BUTTON_LEFT:
+				if left_down and drag_amount<6 and mode=="run": keys[KEY_J] = true
+				left_down = false
+		elif mode!="run" or ui.menu_hit(e.position):
+			if e.button_index==MOUSE_BUTTON_LEFT: ui.click(e.position)
+		elif e.button_index==MOUSE_BUTTON_LEFT:
+			left_down = true
+			drag_amount = 0
+		elif e.button_index==MOUSE_BUTTON_RIGHT: keys[KEY_F] = true
+		elif e.button_index==MOUSE_BUTTON_WHEEL_UP: zoom = maxf(2.55,zoom-0.42)
+		elif e.button_index==MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(7,zoom+0.42)
+	elif e is InputEventMouseMotion and mode=="run":
+		if e.button_mask & MOUSE_BUTTON_MASK_MIDDLE: look(e.relative)
+		elif left_down and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			drag_amount += e.relative.length()
+			if drag_amount>=6: look(e.relative)
+
+func center_view():
+	aim = Vector2.ZERO
+	peek = false
+	zoom = 4.15
 
 func look(v):
-	aim.x = clampf(aim.x-v.x*0.004,-0.75,0.75)
-	aim.y = clampf(aim.y+v.y*0.008,-1.5,2.5)
+	if peek: return
+	aim.x = wrapf(aim.x-v.x*0.006,-PI,PI)
+	aim.y = clampf(aim.y+v.y*0.004,-0.31,0.88)
+
+func relative_move(d):
+	# Rear peek leaves the runner's course untouched.
+	return d.rotated(aim.x).limit_length()
 
 func drive():
 	var d = ui.stick
@@ -257,7 +303,7 @@ func drive():
 				KEY_A: d.x -= 1
 				KEY_W: d.y += 1
 				KEY_S: d.y -= 1
-	return d.limit_length()
+	return relative_move(d)
 
 func tell(msg,duration=1.2):
 	note = msg
@@ -331,7 +377,7 @@ func movement(dt,d):
 			if charge==2: regen = 2
 			charge -= 1
 			burst = 0.22
-			vel = (d.normalized() if d.length()>0.1 else Vector2(0,1))*19.09
+			vel = (d.normalized() if d.length()>0.1 else relative_move(Vector2(0,1)))*19.09
 			if ground: low = 0.26
 			audio.play("dash")
 			spark(hero.position+UP*0.45,MINT,5)
@@ -352,7 +398,7 @@ func movement(dt,d):
 			var pace = 5.4 if d.y<0 else 7.8
 			vel = vel.limit_length(8.2).move_toward(d*pace,dt*(36 if ground else 19))
 	x += vel.x*dt
-	s = clampf(s+vel.y*dt,SAVES[saved]-1,END+1)
+	s = clampf(s+vel.y*dt,0,END+1)
 	if s>102 and s<121: x = minf(5.1,x)
 	for i in GATES.size():
 		if gates[i]<0.97 and s>GATES[i]-1.1:
@@ -416,7 +462,7 @@ func turret(dt):
 		else: tell("MOVE WITHIN 22 M OF A HOST",0.91)
 	var target = targets[holder].global_position if holder>=0 else hero.position
 	mark.position = target+UP*((1.21 if holder>=0 else (1.32 if low>0 else 2.38))+sin(time*6)*0.07)
-	mark.rotation.z = PI/4
+	mark.rotation = Vector3(0,yaw,PI/4)
 	if shot>0:
 		shot = maxf(0,shot-dt)
 		var src = guns[gun_id].global_position
@@ -468,14 +514,14 @@ func fight(dt):
 		queued = 0
 		audio.play("cut",1+0.14*combo)
 		for j in range(-6,7):
-			var a = j*0.19
-			var node = box(self,x+1.83*sin(a),y+1+a*0.25,-s-1.83*cos(a),0.34,0.049,0.047,MINT)
+			var a = j*0.19-hero.rotation.y
+			var node = box(self,x+1.83*sin(a),y+1+j*0.045,-s-1.83*cos(a),0.34,0.049,0.047,MINT)
 			node.rotation.y = -a
 			fx.append([node,Vector3(0,0.6,-1),0.119])
 	for m in enemies:
 		var unit = m.body
 		var gap = -unit.position.z-s
-		unit.visible = m.alive and gap<53 and gap> -10
+		unit.visible = m.alive and gap<53 and gap> -35
 		if not unit.visible: continue
 		var to = hero.position-unit.position
 		to.y = 0
@@ -539,15 +585,40 @@ func glove(dt):
 		signs[0].text = "FREE  PRIZE"
 
 func follow(dt):
-	var f = minf(1,dt*8)
-	aim = aim.lerp(Vector2.ZERO,minf(1,dt*2.7))
-	var goal = Vector3(x*0.91+0.71+sin(aim.x)*5.3,2.91+clampf(y,-1,4)*0.59+aim.y,-s+5.11)
-	var cam_pos = cam.position.lerp(goal,f)
-	cam_pos.z = goal.z
-	if not reduced and shake>0: cam_pos.x += sin(time*99)*shake*0.48
-	cam.position = cam_pos
-	cam.look_at(Vector3(x+0.16,1.43+maxf(y,0)*0.44,-s-5.33))
-	cam.fov = lerpf(cam.fov,64+float(burst>0 and not reduced)*9,f)
+	var f = 1.0-exp(-dt*20)
+	yaw = lerp_angle(yaw,aim.x,f)
+	pitch = lerpf(pitch,aim.y,f)
+	var a = yaw+(PI if peek else 0.0)
+	var right = Vector3(cos(a),0,-sin(a))
+	var rear = Vector3(sin(a),0,cos(a))
+	var center = Vector3(x,1.28+clampf(y,-1,4)*0.71,-s)
+	var tilt = 0.24+pitch
+	var offset = (rear*cos(tilt)+UP*sin(tilt))*zoom
+	var shoulder = right*(0.46*minf(1,zoom/4.0))
+	var target = center+shoulder
+	var desired = target+offset
+	# Keep the near plane in front of the locked slabs, tram and wall.
+	for i in GATES.size():
+		var stop = -GATES[i]+0.82
+		if gates[i]<0.8 and desired.z<stop and center.z>stop:
+			desired = center.lerp(desired,(center.z-stop)/(center.z-desired.z))
+	desired.z = maxf(desired.z,-END-2.85)
+	if desired.z< -102 and desired.z> -123 and desired.x>5.21:
+		desired.x = 5.21
+	var clearance = (desired-center).length()
+	if clearance<1.46:
+		desired.x += clampf(right.x*(1.53-clearance),-1.35,1.35)
+		if s>=102 and s<=122: desired.x = minf(5.21,desired.x)
+		desired.y = maxf(desired.y,center.y+1.48)
+	desired.y = maxf(0.29,desired.y)
+	if not reduced and shake>0: desired.x += sin(time*99)*shake*0.43
+	cam.position = desired
+	var focus = target+UP*(0.47*cos(tilt))
+	if (desired-center).length()<2.5:
+		focus = center+UP*0.16
+	if desired.distance_to(focus)>0.04:
+		cam.look_at(focus,UP)
+	cam.fov = lerpf(cam.fov,62+float(burst>0 and not reduced)*7,f)
 	shadow.position = Vector3(x,0.028,-s)
 	shadow.visible = floor_here(x,s)
 	hero.visible = safe<=0 or int(time*14)%3!=0
@@ -606,7 +677,7 @@ func tick(dt,d):
 			part[0].queue_free()
 			fx.remove_at(j)
 	var swing = sin(PI*slash/0.295)*(-1 if combo==1 else 1)
-	hero.rotation.y = lerp_angle(hero.rotation.y,atan2(-vel.x,vel.y) if vel.length()>0.4 else 0.0,minf(1,dt*12))
+	hero.rotation.y = lerp_angle(hero.rotation.y,atan2(-vel.x,vel.y) if vel.length()>0.4 else hero.rotation.y,minf(1,dt*12))
 	hero.pose(dt,minf(1,vel.length()/7.8),vel.x/8,not ground,low>0,wall,swing,float(parry>0.5),stun*3,cast*3,landing)
 	follow(dt)
 
